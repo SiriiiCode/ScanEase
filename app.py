@@ -43,15 +43,24 @@ if page in ('Home','Scan Document'):
         corners=detect_document(img)
         if corners is None:
             st.warning('No clear document boundary found. Select four corners manually to crop the page.')
-            st.caption('Corners: top-left, top-right, bottom-right, bottom-left')
-            vals=[]
-            cols=st.columns(4)
+            st.caption('Adjust each corner using the touch-friendly controls. Coordinates are relative to the image shown above.')
             h,w=img.shape[:2]
-            for i,n in enumerate(['Left','Top','Right','Bottom']): vals.append(cols[i].number_input(n,min_value=0,max_value=w if i in (0,2) else h,value=[0,0,w,h][i],key='crop'+n))
-            x1,y1,x2,y2=vals
-            if st.button('Use rectangular crop'):
-                if x2<=x1 or y2<=y1: st.error('Choose a crop with positive width and height.')
-                else: st.session_state.current=img[y1:y2,x1:x2].copy()
+            defaults=[(0,0),(w-1,0),(w-1,h-1),(0,h-1)]
+            points=[]
+            for idx,(name,(dx,dy)) in enumerate(zip(['Top-left','Top-right','Bottom-right','Bottom-left'],defaults)):
+                st.markdown(f'**{name}**')
+                c1,c2=st.columns(2)
+                x=c1.slider('Horizontal',0,w-1,dx,key=f'manual_x_{idx}')
+                y=c2.slider('Vertical',0,h-1,dy,key=f'manual_y_{idx}')
+                points.append((x,y))
+            manual=np.asarray(points,dtype=np.float32)
+            preview=img.copy()
+            cv2.polylines(preview,[manual.astype(np.int32)],True,(30,180,110),max(3,img.shape[1]//400))
+            for idx,(x,y) in enumerate(manual): cv2.circle(preview,(int(x),int(y)),max(8,img.shape[1]//70),(30,180,110),-1)
+            st.image(preview,caption='Manual crop preview',use_container_width=True)
+            if st.button('Apply four-corner crop',use_container_width=True):
+                try: st.session_state.current=perspective_correct(img,manual)
+                except Exception as e: st.error(f'Could not apply crop: {e}')
         else:
             overlay=img.copy(); cv2.polylines(overlay,[corners.astype(np.int32)],True,(30,180,110),max(3,img.shape[1]//400))
             st.image(overlay,caption='Detected document boundary',use_container_width=True)
